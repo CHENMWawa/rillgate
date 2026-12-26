@@ -27,7 +27,32 @@ func key(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
 type Entry struct{ YAML, Raw, Info string }
 type Feed map[string]Entry
 
+// In rule mode an endpoint must not be dialed through itself. Use only
+// validated public hosts, never a listener, URL path or a resolved CDN range.
+func endpointRule(host string) string {
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.To4() != nil {
+			return "IP-CIDR," + ip.String() + "/32,DIRECT,no-resolve"
+		}
+		return "IP-CIDR6," + ip.String() + "/128,DIRECT,no-resolve"
+	}
+	return "DOMAIN," + strings.ToLower(host) + ",DIRECT"
+}
+
+func endpointRules(c Config) string {
+	node := endpointRule(c.Host)
+	if c.SubBaseURL != "" {
+		if base, err := url.Parse(c.SubBaseURL); err == nil {
+			if feed := endpointRule(base.Hostname()); feed != node {
+				return node + "\n  - " + feed
+			}
+		}
+	}
+	return node
+}
+
 func Publish(c Config, users []store.User) Feed {
+	direct := endpointRules(c)
 	feed := Feed{}
 	for _, u := range users {
 		if u.Status() != "active" {
@@ -36,7 +61,7 @@ func Publish(c Config, users []store.User) Feed {
 		addr := net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
 		params := url.Values{"type": {"tcp"}, "security": {"tls"}, "flow": {"xtls-rprx-vision"}, "encryption": {"none"}, "sni": {c.Host}}
 		raw := "vless://" + u.ID + "@" + addr + "?" + params.Encode() + "#Rillgate"
-		feed[key(u.Token)] = Entry{fmt.Sprintf(tmpl, c.Host, c.Port, u.ID, c.Host), base64.StdEncoding.EncodeToString([]byte(raw)), fmt.Sprintf("upload=%d; download=%d; total=%d; expire=0", u.Up, u.Down, u.Quota)}
+		feed[key(u.Token)] = Entry{fmt.Sprintf(tmpl, c.Host, c.Port, u.ID, c.Host, direct), base64.StdEncoding.EncodeToString([]byte(raw)), fmt.Sprintf("upload=%d; download=%d; total=%d; expire=0", u.Up, u.Down, u.Quota)}
 	}
 	return feed
 }
@@ -72,6 +97,7 @@ rule-providers:
     url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/cn.mrs
     interval: 86400
 rules:
+  - %s
   - DOMAIN-SUFFIX,local,DIRECT
   - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
   - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
@@ -81,7 +107,7 @@ rules:
   - IP-CIDR6,fc00::/7,DIRECT,no-resolve
   - IP-CIDR6,fe80::/10,DIRECT,no-resolve
   - RULE-SET,cn-domain,DIRECT
-  - RULE-SET,cn-ip,DIRECT
+  - RULE-SET,cn-ip,DIRECT,no-resolve
   - MATCH,Rillgate
 `
 

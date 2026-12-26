@@ -194,3 +194,19 @@ func TestBadEditDoesNotDelayQuota(t *testing.T) {
 		t.Fatal("missed quota on bad edit")
 	}
 }
+
+func TestOnlySubscriptionBaseChanges(t *testing.T) {
+	f := &fake{epoch: "running"}
+	m := mgr(t, f)
+	apply(t, m, add("a"))
+	coreBefore := contents(t, m, "core/config.json")
+	starts := f.starts
+	m.Config.SubBaseURL = "https://feed.example.org/links"
+	apply(t, m, nil)
+	if f.starts != starts || !bytes.Equal(coreBefore, contents(t, m, "core/config.json")) {
+		t.Fatal("feed-only change disturbed the core")
+	}
+	if !bytes.Contains(contents(t, m, "feed/feed.json"), []byte("DOMAIN,feed.example.org,DIRECT")) {
+		t.Fatal("feed endpoint rule was not updated")
+	}
+}

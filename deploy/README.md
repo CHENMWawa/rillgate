@@ -69,7 +69,7 @@ install -D -m644 deploy/rillgate-feed-http.conf /etc/systemd/system/rillgate-fee
 systemctl daemon-reload
 ```
 
-切回本机 HTTPS 前移除此 drop-in 并重新加载 systemd。订阅监听参数和限频变更后重启 `rillgate-feed`。`subscription_base_url` 只影响新打印的链接，不自动配置反向代理或变更已保存的客户端 URL。
+切回本机 HTTPS 前移除此 drop-in 并重新加载 systemd。订阅监听参数和限频变更后重启 `rillgate-feed`。`subscription_base_url` 影响新打印的链接与 Mihomo 完整订阅内的精确主机直连规则，修改后运行 `rillgate sync`。它不会自动配置反向代理或更改客户端保存的 URL。
 
 ## 3. TLS、启动与验收
 

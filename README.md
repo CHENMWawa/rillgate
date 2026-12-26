@@ -2,7 +2,7 @@
 
 Rillgate 是面向单台 Debian 服务器的私人代理管理工具。用本机 CLI 管理用户、配额和订阅；由独立的 Xray 进程处理连接。没有 Web 管理面板、远程管理接口或常驻数据库服务器。
 
-**0.1.0-alpha.1** · [Debian 安装与运维](deploy/README.md) · [安全边界](SECURITY.md) · [开发与测试](CONTRIBUTING.md) · [来源与许可](NOTICE.md)
+**0.1.0-alpha.2** · [更新说明](CHANGELOG.md) · [Debian 安装与运维](deploy/README.md) · [安全边界](SECURITY.md) · [开发与测试](CONTRIBUTING.md) · [来源与许可](NOTICE.md)
 
 ## 快速体验：不安装服务，不需要证书
 
@@ -56,7 +56,8 @@ rm -rf -- "$work"
 
 ## 客户端和计量
 
-- `mihomo` 提供 VLESS + TCP + TLS + Vision，验证证书，启用 UDP/XUDP，默认不允许局域网接入。示例规则让本地网段和中国大陆域名、IP 直连，其余使用节点。MRS 由客户端从 MetaCubeX 获取，建议刷新间隔 24 小时；客户端可能覆盖规则。`sub` 只提供节点，不带这些规则。
+- `mihomo` 提供 VLESS + TCP + TLS + Vision，验证证书，启用 UDP/XUDP，默认不允许局域网接入。规则模式下，节点及公开订阅主机优先直连，再匹配本地网段、国内域名集和已知的国内 IP，其余使用节点。MRS 由客户端从 MetaCubeX 获取，建议刷新间隔 24 小时；客户端可能覆盖规则。`sub` 只提供节点，不带这些规则。
+- 国内 IP 集使用 `no-resolve`，不会为判断某个域名是否应直连而额外请求 DNS。域名集未覆盖且尚无目的 IP 的国内服务可能走节点。模板不覆盖客户端 DNS 或强制 Fake-IP。参见 [Mihomo 匹配语义](https://wiki.metacubex.one/config/rules/#no-resolve)。
 - 每个身份可在多个设备上使用，共享额度。计量来自 Xray 用户上下行，不等于云厂商账单。统计以核心运行实例 ID 和累计值去重，不主动清零核心计数。定时器默认每次完成后约 60 秒再采样。
 - 这是**采样配额**，不是逐字节硬上限。跨月第一次采样的增量计入新月；进程异常退出或重启前未采样的流量会损失。停机后第一次同步补办跨月重置。
 - 活跃身份集合或核心配置变化会重启整个 Xray，所有在途连接受影响。只更新用量、轮换订阅令牌或调整未改变活跃状态的额度通常不会重启。
