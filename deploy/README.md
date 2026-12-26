@@ -1,0 +1,111 @@
+# Debian 13 部署与运维
+
+目标为一台运行 systemd 的 Debian 13 主机。下文的安装命令在仓库根目录以 root 执行，适用于首次安装，**不是升级覆盖脚本**。示例默认仅监听回环，不修改防火墙或申请证书。
+
+## 1. 准备程序与目录
+
+在构建机执行 `make check` 和 `make build ARCH=amd64`（ARM64 目标使用 `ARCH=arm64`）。按目标架构准备上游 [Xray-core v26.11.9](https://github.com/XTLS/Xray-core/releases/tag/v26.11.9) 并核对发行校验值；下例假设解压的程序位于当前目录 `./xray`。不需要额外的 `geoip.dat`。确保系统有 `tzdata`、`ca-certificates` 和 `systemd-sysusers`、`systemd-tmpfiles`。
+
+```sh
+arch=$(dpkg --print-architecture)
+install -m755 "dist/rillgate-linux-$arch" /usr/local/bin/rillgate
+install -m755 ./xray /usr/local/bin/xray
+/usr/local/bin/xray version
+install -m644 deploy/rillgate.sysusers /etc/sysusers.d/rillgate.conf
+install -m644 deploy/rillgate.tmpfiles /etc/tmpfiles.d/rillgate.conf
+systemd-sysusers /etc/sysusers.d/rillgate.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/rillgate.conf
+install -m644 deploy/rillgate-*.service deploy/rillgate-sync.timer /etc/systemd/system/
+systemctl daemon-reload
+install -m644 deploy/config.example.json /etc/rillgate/config.json
+```
+
+不要让服务账户拥有程序、配置文件或状态目录的写权限。`private` 为 root 专用；`core`、`feed` 由不同的组只读访问，通过 setgid 继承组。先创建这些目录，再执行 `sync`。
+
+## 2. 编辑 `/etc/rillgate/config.json`
+
+从 [示例](config.example.json) 开始。配置为单个严格 JSON 对象，不支持注释。该文件需供订阅进程读取，不在里面保存私钥或令牌。
+
+| 字段 | 含义 |
+|---|---|
+| `host` | 客户端看到的节点域名或 IP，须与节点证书的 SAN 匹配；IPv6 不写方括号 |
+| `listen`、`port` | Xray 监听 IP 及节点端口；对外端口与此相同 |
+| `stats_port` | 仅绑定 `127.0.0.1` 的 Xray StatsService 端口，不对外开放 |
+| `timezone` | 自然月边界的时区，如 `UTC`、`Asia/Shanghai` |
+| `subscription_port` | 订阅进程监听端口 |
+| `subscription_listen` | 可选，默认继承 `listen`。示例显式绑定回环，改变 `listen` 不会自动公开订阅 |
+| `subscription_scheme` | 可选，`https`（默认）或 `http`，指本地监听协议 |
+| `subscription_base_url` | 可选，覆盖生成链接的协议、主机、端口和路径前缀，适合反向代理；不改变监听地址 |
+| `subscription_requests_per_minute` | 可选，每个 TCP 对端每分钟请求数，`0` 或省略表示关闭 |
+| `blocked_ips` | 可选，附加禁止代理访问的 IP 或 CIDR 数组。域名节点请手动填入本机的所有公网地址、其他管理地址并随地址变更更新 |
+
+三个监听点都需要有效端口。不同具体 IP 可复用端口，通配地址与同端口的其他监听按冲突处理。指定 `0.0.0.0` 或 `::` 前检查实际暴露范围。客户端看到的地址不应是通配地址。
+
+### HTTP 或反向代理
+
+例如让订阅进程仅在回环上提供 HTTP，而由前置服务终止 HTTPS：
+
+```json
+{
+  "host": "node.example.org",
+  "listen": "127.0.0.1",
+  "port": 14443,
+  "stats_port": 10085,
+  "timezone": "UTC",
+  "subscription_listen": "127.0.0.1",
+  "subscription_port": 18443,
+  "subscription_scheme": "http",
+  "subscription_base_url": "https://feed.example.org/links",
+  "blocked_ips": ["192.0.2.1"]
+}
+```
+
+以上地址均为示例。反向代理需将 `/links/mihomo/...` 和 `/links/sub/...` 去掉 `/links` 前缀后转发，禁用路径日志与缓存。要直接使用 HTTP 链接，删除 `subscription_base_url` 或指定真实的 `http://` 基址。直连 HTTP 不提供保密性或内容完整性，部分客户端不接受它。订阅走 HTTP 不会关闭节点 TLS。
+
+当订阅不使用本地 TLS 时，可安装附带的 drop-in，撤掉订阅进程对节点私钥的读取权限：
+
+```sh
+install -D -m644 deploy/rillgate-feed-http.conf /etc/systemd/system/rillgate-feed.service.d/http.conf
+systemctl daemon-reload
+```
+
+切回本机 HTTPS 前移除此 drop-in 并重新加载 systemd。订阅监听参数和限频变更后重启 `rillgate-feed`。`subscription_base_url` 只影响新打印的链接，不自动配置反向代理或变更已保存的客户端 URL。
+
+## 3. TLS、启动与验收
+
+节点始终使用 TLS。将现有证书链和对应密钥安装到专用目录（将下例路径换成真实来源）。默认本机 HTTPS 订阅与节点共用该证书；若需要不同证书，可通过前置代理终止订阅 TLS 或为 `rillgate-feed` 单独覆盖 `ExecStart` 使用 `-tls-dir`。
+
+```sh
+install -o root -g rillgate-tls -m640 /path/to/fullchain.pem /etc/rillgate/tls/fullchain.pem
+install -o root -g rillgate-tls -m640 /path/to/privkey.pem /etc/rillgate/tls/privkey.pem
+rillgate sync
+rillgate user add alice 20GiB
+systemctl enable --now rillgate-xray.service rillgate-feed.service rillgate-sync.timer
+systemctl is-active rillgate-xray rillgate-feed rillgate-sync.timer
+rillgate sync
+rillgate user list
+rillgate link alice
+```
+
+检查 `ss -lnt`、实际客户端的证书验证和订阅刷新，确认出站边界符合 [安全说明](../SECURITY.md)，再决定开放哪些入口。只使用手动导入时，可不启动 `rillgate-feed`。若只需无证书的订阅演示，见 [离线示例](../README.md)。
+
+## 运维
+
+- **证书续期**：由外部证书管理工具负责；更新时保持权限，确认新证书和密钥匹配后执行 `rillgate sync`、`systemctl try-restart rillgate-xray`，若本机提供 HTTPS，再执行 `systemctl try-restart rillgate-feed`。仅替换同路径证书不会改变配置摘要，不能依靠定时同步实现重载。实测续期回调并监控过期时间。
+- **核心变更**：更新配置后运行 `rillgate sync`。更改 `stats_port` 时先用旧配置同步，再停止定时器和核心，修改配置并同步，随后启动核心和定时器，否则管理端会向新端口查询旧进程。
+- **失败恢复**：出现 `state saved but not fully applied` 时不要重复执行轮换；检查 `systemctl status rillgate-xray`、`journalctl -u rillgate-xray -u rillgate-sync` 和证书权限，修复后执行 `rillgate sync`。若达到每 10 秒 15 次的启动限制，先等限流窗口过去。同步会重试 `failed`，但不会自行启动 `inactive` 的服务。`activating` 等过渡状态下应先检查故障原因。紧急撤销不确定是否生效时，先停止核心和订阅，并暂停同步定时器。
+- **备份与升级**：停止定时器并等待进行中的同步结束，最后采样一次，停止两项服务，确保没有并发管理操作。使用 SQLite 的 `.backup` 备份 `private/users.sqlite`，同时安全备份配置、证书与本地覆盖项；按敏感凭据保管。在隔离环境验证恢复。替换二进制前保留先前版本。恢复数据库后运行 `rillgate sync` 重新生成输出，再启动服务和定时器。恢复旧备份可能恢复已撤销的身份。
+
+### 卸载（保留数据）
+
+```sh
+systemctl disable --now rillgate-sync.timer rillgate-feed.service rillgate-xray.service
+systemctl stop rillgate-sync.service
+rm -f /etc/systemd/system/rillgate-feed.service.d/http.conf
+rm -f /etc/systemd/system/rillgate-feed.service /etc/systemd/system/rillgate-xray.service
+rm -f /etc/systemd/system/rillgate-sync.service /etc/systemd/system/rillgate-sync.timer
+rm -f /etc/sysusers.d/rillgate.conf /etc/tmpfiles.d/rillgate.conf /usr/local/bin/rillgate
+systemctl daemon-reload
+```
+
+上述步骤保留 `/var/lib/rillgate`、`/etc/rillgate`、系统账号及组、Xray 和外部续期任务，避免破坏共享资源或遗留可被重新分配的文件权限。彻底移除前单独核对备份、身份撤销、证书回调和其他服务依赖。

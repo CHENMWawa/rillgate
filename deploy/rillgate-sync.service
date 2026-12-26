@@ -1,0 +1,7 @@
+[Unit]
+Description=Collect Xray counters and publish Rillgate snapshots
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/local/bin/rillgate sync

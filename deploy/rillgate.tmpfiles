@@ -1,0 +1,6 @@
+d /var/lib/rillgate         0711 root root          -
+d /var/lib/rillgate/private 0700 root root          -
+d /var/lib/rillgate/core    2750 root rillgate-core -
+d /var/lib/rillgate/feed    2750 root rillgate-feed -
+d /etc/rillgate             0755 root root          -
+d /etc/rillgate/tls         0750 root rillgate-tls  -

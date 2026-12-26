@@ -1,0 +1,3 @@
+g rillgate-tls -
+u rillgate-core - "Rillgate Xray" /nonexistent /usr/sbin/nologin
+u rillgate-feed - "Rillgate feed" /nonexistent /usr/sbin/nologin

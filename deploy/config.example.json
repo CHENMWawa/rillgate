@@ -1,0 +1,10 @@
+{
+  "host": "192.0.2.1",
+  "listen": "127.0.0.1",
+  "port": 14443,
+  "subscription_scheme": "https",
+  "subscription_listen": "127.0.0.1",
+  "subscription_port": 18443,
+  "stats_port": 10085,
+  "timezone": "UTC"
+}

@@ -1,0 +1,68 @@
+# Rillgate
+
+Rillgate 是面向单台 Debian 服务器的私人代理管理工具。用本机 CLI 管理用户、配额和订阅；由独立的 Xray 进程处理连接。没有 Web 管理面板、远程管理接口或常驻数据库服务器。
+
+**0.1.0-alpha.1** · [Debian 安装与运维](deploy/README.md) · [安全边界](SECURITY.md) · [开发与测试](CONTRIBUTING.md) · [来源与许可](NOTICE.md)
+
+## 快速体验：不安装服务，不需要证书
+
+需要 Linux、GNU Make 和 Go 1.26 或更新版本。以下示例只在临时目录中生成配置和订阅，不会启动 Xray 或监听网络。
+
+```sh
+make build ARCH="$(go env GOARCH)"
+RG="$PWD/dist/rillgate-linux-$(go env GOARCH)"
+work=$(mktemp -d)
+sed -e 's/192.0.2.1/127.0.0.1/' -e 's/"https"/"http"/' deploy/config.example.json >"$work/node.json"
+rg() { "$RG" -offline -config "$work/node.json" -state "$work/state" "$@"; }
+rg user add '测试.用户@example.org' 20GiB
+rg user list
+rg link '测试.用户@example.org'
+```
+
+要在回环上试取订阅，继续执行：
+
+```sh
+"$RG" -config "$work/node.json" -state "$work/state" serve &
+feed_pid=$!
+sleep 1
+curl --noproxy '*' -fsS -o "$work/profile.yaml" "$(rg link '测试.用户@example.org')"
+kill "$feed_pid"
+wait "$feed_pid" || :
+rm -rf -- "$work"
+```
+
+`-offline` 跳过 systemd、采样和核心校验，会写入所选状态目录。只用于隔离预览或准备环境，不是运行中服务的强制修改选项。示例可以取到 YAML，但要实际连接节点仍需要服务器证书和 Xray。
+
+## 管理命令
+
+安装后在服务器本地以管理员身份执行，选项放在命令之前。运行 `rillgate -h` 查看路径选项。除 `link` 外，正常用户管理输出不包含订阅令牌。
+
+| 命令 | 效果 |
+|---|---|
+| `rillgate user add alice [20GiB]` | 建立独立 UUID 和 32 字节随机订阅令牌；省略额度或填 `0` 为不限量 |
+| `rillgate user quota alice 50GB` | 调整自然月上下行合计额度，保留本月用量 |
+| `rillgate user list` | 查看已保存的状态和字节数，不依赖节点配置文件，不主动采样 |
+| `rillgate link alice [mihomo]` | 打印 Mihomo 订阅 URL；`sub` 为通用 Base64 格式 |
+| `rillgate user disable alice` / `enable` | 停用或恢复；手动停用不会因跨月自动解除 |
+| `rillgate user rotate-token alice` | 更换链接；已下载的节点身份仍能使用 |
+| `rillgate user rotate-id alice` | 保留链接、更换节点身份；客户端需更新订阅 |
+| `rillgate user rotate alice` | 同时更换链接和节点身份 |
+| `rillgate user delete alice` | 删除用户及其计量记录，不可撤销 |
+| `rillgate sync` | 采样、处理跨月与耗尽状态、校验并应用变更 |
+
+额度接受非负整数字节和不区分大小写的 `B`、`KB` 至 `TB`（1000 进制）、`KiB` 至 `TiB`（1024 进制）。用户名可包含中文、邮箱、点号和其他可打印字符；不要使用空白、路径分隔符、`>`、单独的 `.` 或 `..`。Xray 按小写检查唯一性，管理命令使用创建时的拼写。
+
+**链接可打印不代表账户可用。** 已停用或耗尽时可提前分发链接，但订阅端返回 404。恢复后同一链接重新可用，除非发生轮换或删除。URL 是持有即授权的凭据。
+
+## 客户端和计量
+
+- `mihomo` 提供 VLESS + TCP + TLS + Vision，验证证书，启用 UDP/XUDP，默认不允许局域网接入。示例规则让本地网段和中国大陆域名、IP 直连，其余使用节点。MRS 由客户端从 MetaCubeX 获取，建议刷新间隔 24 小时；客户端可能覆盖规则。`sub` 只提供节点，不带这些规则。
+- 每个身份可在多个设备上使用，共享额度。计量来自 Xray 用户上下行，不等于云厂商账单。统计以核心运行实例 ID 和累计值去重，不主动清零核心计数。定时器默认每次完成后约 60 秒再采样。
+- 这是**采样配额**，不是逐字节硬上限。跨月第一次采样的增量计入新月；进程异常退出或重启前未采样的流量会损失。停机后第一次同步补办跨月重置。
+- 活跃身份集合或核心配置变化会重启整个 Xray，所有在途连接受影响。只更新用量、轮换订阅令牌或调整未改变活跃状态的额度通常不会重启。
+
+## 结构
+
+`cmd/rillgate` 提供 CLI；`internal/store` 管理 SQLite 和计量游标；`internal/control` 串行协调变更与文件发布；`internal/core` 适配 Xray；`internal/profile` 生成并提供只读订阅。管理命令和订阅命令共用一个二进制，但以不同进程和权限运行。
+
+许可证：[GNU GPL v3](LICENSE)。Xray、客户端和规则数据不随本仓库分发。

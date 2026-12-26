@@ -1,0 +1,10 @@
+[Unit]
+Description=Reconcile Rillgate quotas every minute
+
+[Timer]
+OnBootSec=20s
+OnUnitInactiveSec=60s
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target

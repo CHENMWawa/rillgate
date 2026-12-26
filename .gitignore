@@ -1,0 +1,8 @@
+/dist/
+/state/
+/config.json
+*.sqlite*
+*.db*
+*.key
+*.pem
+.env
