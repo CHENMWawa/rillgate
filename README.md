@@ -2,7 +2,7 @@
 
 Rillgate 是面向单台 Debian 服务器的私人代理管理工具。用本机 CLI 管理用户、配额和订阅；由独立的 Xray 进程处理连接。没有 Web 管理面板、远程管理接口或常驻数据库服务器。
 
-**0.1.0-alpha.2** · [更新说明](CHANGELOG.md) · [Debian 安装与运维](deploy/README.md) · [安全边界](SECURITY.md) · [开发与测试](CONTRIBUTING.md) · [来源与许可](NOTICE.md)
+**0.1.0-alpha.3** · [更新说明](CHANGELOG.md) · [Debian 安装与运维](deploy/README.md) · [安全边界](SECURITY.md) · [开发与测试](CONTRIBUTING.md) · [来源与许可](NOTICE.md)
 
 ## 快速体验：不安装服务，不需要证书
 
@@ -53,6 +53,10 @@ rm -rf -- "$work"
 额度接受非负整数字节和不区分大小写的 `B`、`KB` 至 `TB`（1000 进制）、`KiB` 至 `TiB`（1024 进制）。用户名可包含中文、邮箱、点号和其他可打印字符；不要使用空白、路径分隔符、`>`、单独的 `.` 或 `..`。Xray 按小写检查唯一性，管理命令使用创建时的拼写。
 
 **链接可打印不代表账户可用。** 已停用或耗尽时可提前分发链接，但订阅端返回 404。恢复后同一链接重新可用，除非发生轮换或删除。URL 是持有即授权的凭据。
+
+## 服务端出站策略
+
+管理员可在节点配置中指定 `outbound_strategy`。`system`（默认）保留 Xray 原有行为；`ipv4_only` 或 `ipv6_only` 限制代理访问目标的地址族。入站连接与出站策略相互独立，不改变订阅及用户身份。详见[部署说明](deploy/README.md)。
 
 ## 客户端和计量
 

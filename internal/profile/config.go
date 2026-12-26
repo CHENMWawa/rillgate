@@ -15,17 +15,33 @@ import (
 )
 
 type Config struct {
-	Host       string   `json:"host"`
-	Port       int      `json:"port"`
-	Listen     string   `json:"listen"`
-	SubPort    int      `json:"subscription_port"`
-	SubListen  string   `json:"subscription_listen,omitempty"`
-	SubScheme  string   `json:"subscription_scheme,omitempty"`
-	SubBaseURL string   `json:"subscription_base_url,omitempty"`
-	SubRPM     int      `json:"subscription_requests_per_minute,omitempty"`
-	Timezone   string   `json:"timezone"`
-	API        int      `json:"stats_port"`
-	BlockedIPs []string `json:"blocked_ips,omitempty"`
+	Host             string   `json:"host"`
+	Port             int      `json:"port"`
+	Listen           string   `json:"listen"`
+	SubPort          int      `json:"subscription_port"`
+	SubListen        string   `json:"subscription_listen,omitempty"`
+	SubScheme        string   `json:"subscription_scheme,omitempty"`
+	SubBaseURL       string   `json:"subscription_base_url,omitempty"`
+	SubRPM           int      `json:"subscription_requests_per_minute,omitempty"`
+	Timezone         string   `json:"timezone"`
+	API              int      `json:"stats_port"`
+	BlockedIPs       []string `json:"blocked_ips,omitempty"`
+	OutboundStrategy string   `json:"outbound_strategy,omitempty"`
+}
+
+const (
+	OutboundSystem = "system"
+	OutboundIPv4   = "ipv4_only"
+	OutboundIPv6   = "ipv6_only"
+)
+
+func (c Config) ValidateOutbound() error {
+	switch c.OutboundStrategy {
+	case "", OutboundSystem, OutboundIPv4, OutboundIPv6:
+		return nil
+	default:
+		return errors.New("outbound_strategy must be system, ipv4_only or ipv6_only")
+	}
 }
 
 func (c Config) scheme() string {
@@ -74,6 +90,9 @@ func validBase(raw string) bool {
 }
 
 func (c Config) Validate() error {
+	if err := c.ValidateOutbound(); err != nil {
+		return err
+	}
 	if !validHost(c.Host) {
 		return errors.New("invalid host")
 	}

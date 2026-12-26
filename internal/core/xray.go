@@ -40,7 +40,25 @@ func Render(c profile.Config, users []store.User, tlsDir string) ([]byte, error)
 		"settings":       object{"clients": clients, "decryption": "none"},
 		"streamSettings": object{"network": "tcp", "security": "tls", "tlsSettings": object{"minVersion": "1.3", "certificates": []object{certificate}}},
 	}
-	outbound := object{"tag": "direct", "protocol": "freedom", "settings": object{"finalRules": []object{{"action": "block", "ip": blocked}}}}
+	if err := c.ValidateOutbound(); err != nil {
+		return nil, err
+	}
+	outbound := object{"tag": "direct", "protocol": "freedom"}
+	// sockopt constrains resolution, not literal IP destinations. Apply the
+	// complementary deny to all transports, including individual UDP targets.
+	var strategy string
+	switch c.OutboundStrategy {
+	case profile.OutboundIPv4:
+		strategy = "ForceIPv4"
+		blocked = append(blocked, "::/0")
+	case profile.OutboundIPv6:
+		strategy = "ForceIPv6"
+		blocked = append(blocked, "0.0.0.0/0")
+	}
+	if strategy != "" {
+		outbound["streamSettings"] = object{"sockopt": object{"domainStrategy": strategy}}
+	}
+	outbound["settings"] = object{"finalRules": []object{{"action": "block", "ip": blocked}}}
 	return json.MarshalIndent(object{
 		"log":   object{"loglevel": "warning", "access": "none"},
 		"api":   object{"tag": "stats-api", "listen": fmt.Sprintf("127.0.0.1:%d", c.API), "services": []string{"StatsService"}},

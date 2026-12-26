@@ -31,6 +31,7 @@ install -m644 deploy/config.example.json /etc/rillgate/config.json
 | `host` | 客户端看到的节点域名或 IP，须与节点证书的 SAN 匹配；IPv6 不写方括号 |
 | `listen`、`port` | Xray 监听 IP 及节点端口；对外端口与此相同 |
 | `stats_port` | 仅绑定 `127.0.0.1` 的 Xray StatsService 端口，不对外开放 |
+| `outbound_strategy` | 管理员指定代理出口的地址族：`system`（默认）、`ipv4_only` 或 `ipv6_only` |
 | `timezone` | 自然月边界的时区，如 `UTC`、`Asia/Shanghai` |
 | `subscription_port` | 订阅进程监听端口 |
 | `subscription_listen` | 可选，默认继承 `listen`。示例显式绑定回环，改变 `listen` 不会自动公开订阅 |
@@ -40,6 +41,12 @@ install -m644 deploy/config.example.json /etc/rillgate/config.json
 | `blocked_ips` | 可选，附加禁止代理访问的 IP 或 CIDR 数组。域名节点请手动填入本机的所有公网地址、其他管理地址并随地址变更更新 |
 
 三个监听点都需要有效端口。不同具体 IP 可复用端口，通配地址与同端口的其他监听按冲突处理。指定 `0.0.0.0` 或 `::` 前检查实际暴露范围。客户端看到的地址不应是通配地址。
+
+### 出站地址族
+
+省略 `outbound_strategy` 或使用 `system` 时，不写额外的解析策略或地址族限制；它不代表自动测速择优。选 `ipv4_only` 或 `ipv6_only` 时，Xray 的 `streamSettings.sockopt.domainStrategy` 强制使用对应地址族的解析结果，Freedom 的 `finalRules` 同时禁止另一地址族，避免直接指定 IP 绕过限制。原有私网、自身地址和 `blocked_ips` 限制保留。没有对应地址的目标会失败，不自动切换到另一地址族，也不提供地址转换。
+
+这只限制经本节点转发的目标，不控制客户端直连流量、主机其他进程、DNS 查询的传输协议或入口监听；不保证多地址主机一定使用某个具体源 IP。先确认主机具备所选地址族的出站路径。修改策略后运行 `rillgate sync`，策略变化会重启运行中的 Xray。用双栈域名、单栈域名和两种 IP 字面量分别核对 TCP/UDP：成功请求应抵达预期地址，拒绝请求应在目标端确认零到达。通配监听可能同时接受 IPv4 和 IPv6，启用公网双栈前须分别复查防火墙。
 
 ### HTTP 或反向代理
 

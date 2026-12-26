@@ -210,3 +210,20 @@ func TestOnlySubscriptionBaseChanges(t *testing.T) {
 		t.Fatal("feed endpoint rule was not updated")
 	}
 }
+
+func TestOutboundChanges(t *testing.T) {
+	f := &fake{epoch: "boot"}
+	m := mgr(t, f)
+	apply(t, m, add("a"))
+	feed := contents(t, m, "feed/feed.json")
+	for _, step := range []struct {
+		strategy string
+		starts   int
+	}{{"system", 1}, {"ipv4_only", 2}, {"ipv4_only", 2}, {"ipv6_only", 3}, {"", 4}} {
+		m.Config.OutboundStrategy = step.strategy
+		apply(t, m, nil)
+		if f.starts != step.starts || !bytes.Equal(feed, contents(t, m, "feed/feed.json")) {
+			t.Fatalf("%q: starts=%d or changed feed", step.strategy, f.starts)
+		}
+	}
+}
