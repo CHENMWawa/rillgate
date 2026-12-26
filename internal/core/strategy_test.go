@@ -68,3 +68,30 @@ func TestInvalidStrategy(t *testing.T) {
 		t.Error("unknown strategy silently reverted to system")
 	}
 }
+
+func TestEndpointIsolation(t *testing.T) {
+	cfg := profile.Config{Host: "192.0.2.1", Listen: "::", Port: 443, SubPort: 8443, API: 10085, Timezone: "UTC"}
+	cfg.Endpoints = []profile.Endpoint{{Name: "primary", Host: cfg.Host, Port: 443}, {Name: "extra", Host: "2001:0db8::2", Port: 443, TLSServerName: cfg.Host}, {Name: "alt", Host: "203.0.113.4", Port: 8443}, {Name: "alt2", Host: "203.0.113.4", Port: 443}}
+	for _, s := range []string{"system", "ipv4_only", "ipv6_only"} {
+		cfg.OutboundStrategy = s
+		b, err := Render(cfg, nil, "/example")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var obj map[string]any
+		if err := json.Unmarshal(b, &obj); err != nil {
+			t.Fatal(err)
+		}
+		if len(obj["inbounds"].([]any)) != 1 {
+			t.Fatal("duplicated listener")
+		}
+		ips := obj["outbounds"].([]any)[0].(map[string]any)["settings"].(map[string]any)["finalRules"].([]any)[0].(map[string]any)["ip"].([]any)
+		seen := map[any]int{}
+		for _, v := range ips {
+			seen[v]++
+		}
+		if seen[cfg.Host] != 1 || seen["203.0.113.4"]+seen["0.0.0.0/0"] != 1 || seen["2001:db8::2"]+seen["::/0"] != 1 {
+			t.Errorf("%s: %v", s, ips)
+		}
+	}
+}

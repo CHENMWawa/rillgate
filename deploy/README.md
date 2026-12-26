@@ -28,8 +28,9 @@ install -m644 deploy/config.example.json /etc/rillgate/config.json
 
 | 字段 | 含义 |
 |---|---|
-| `host` | 客户端看到的节点域名或 IP，须与节点证书的 SAN 匹配；IPv6 不写方括号 |
-| `listen`、`port` | Xray 监听 IP 及节点端口；对外端口与此相同 |
+| `host` | 默认节点与订阅链接的主机名或 IP；IPv6 不写方括号。未指定 `endpoints` 时也是节点 TLS 验证身份 |
+| `listen`、`port` | 单个 Xray 入站的监听 IP 和端口 |
+| `endpoints` | 可选，完整的公开入口列表，见下文；不增加监听或改变订阅 URL |
 | `stats_port` | 仅绑定 `127.0.0.1` 的 Xray StatsService 端口，不对外开放 |
 | `outbound_strategy` | 管理员指定代理出口的地址族：`system`（默认）、`ipv4_only` 或 `ipv6_only` |
 | `timezone` | 自然月边界的时区，如 `UTC`、`Asia/Shanghai` |
@@ -41,6 +42,25 @@ install -m644 deploy/config.example.json /etc/rillgate/config.json
 | `blocked_ips` | 可选，附加禁止代理访问的 IP 或 CIDR 数组。域名节点请手动填入本机的所有公网地址、其他管理地址并随地址变更更新 |
 
 三个监听点都需要有效端口。不同具体 IP 可复用端口，通配地址与同端口的其他监听按冲突处理。指定 `0.0.0.0` 或 `::` 前检查实际暴露范围。客户端看到的地址不应是通配地址。
+
+### 多入口订阅
+
+以下是配置片段。原 `host`、`port`、`listen` 仍需保留。假设已有 `192.0.2.1` 的 IP 证书、订阅地址不变，且两个地址的 TCP 443 都能到达同一个 Xray 入站：
+
+```json
+{
+  "host": "192.0.2.1",
+  "endpoints": [
+    {"name": "Rillgate", "host": "192.0.2.1", "port": 443},
+    {"name": "Rillgate IPv6", "host": "2001:db8::2", "port": 443, "tls_server_name": "192.0.2.1"}
+  ]
+}
+```
+
+- 非空列表**替换**默认节点，不会自动追加顶层 `host`。省略或空列表使用原单节点格式。名称须唯一、可打印、首尾没有空白，不使用 `Rillgate-Select` 或 Mihomo 内置策略名。保持名称和顺序稳定，方便客户端保留选择；新导入时选择组首项为默认入口。
+- 入口 `host` 为实际连接地址，IPv6 不加方括号。`port` 是公开端口，1–65535。`tls_server_name` 省略时按本入口的 `host` 校验证书；填写时必须与证书 SAN 匹配。订阅地址本身仍按其 URL 主机校验。确认客户端支持验证身份与连接地址分离；IP 身份不一定发送 TLS SNI 扩展。Rillgate 不负责签发证书、配置网络转发或开放防火墙。
+- 完整 Mihomo 配置在显式入口包含 IPv6 地址时写入 `ipv6: true`，不指定 DNS。各入口和订阅主机生成去重直连规则。只导入节点时不包含分组和规则。通用订阅为多条换行分隔的 URI，整体编码一次。
+- 改地址后执行 `rillgate sync` 并刷新订阅。出站拒绝列表自动覆盖入口 IP；如实际核心配置改变，会重启 Xray。只改名称、验证身份、公开端口或被出站策略整族禁止的额外地址时，不因此重启。入口的增删不会撤销已分发的身份。
 
 ### 出站地址族
 

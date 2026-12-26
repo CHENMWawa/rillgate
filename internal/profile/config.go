@@ -10,23 +10,42 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"rillgate/internal/store"
 )
 
+// Endpoint advertises a route to the existing inbound, not another listener.
+type Endpoint struct {
+	Name          string `json:"name"`
+	Host          string `json:"host"`
+	Port          int    `json:"port"`
+	TLSServerName string `json:"tls_server_name,omitempty"`
+}
+
+func (e Endpoint) identity() string {
+	if e.TLSServerName != "" {
+		return e.TLSServerName
+	}
+	return e.Host
+}
+
+const selectGroup = "Rillgate-Select"
+
 type Config struct {
-	Host             string   `json:"host"`
-	Port             int      `json:"port"`
-	Listen           string   `json:"listen"`
-	SubPort          int      `json:"subscription_port"`
-	SubListen        string   `json:"subscription_listen,omitempty"`
-	SubScheme        string   `json:"subscription_scheme,omitempty"`
-	SubBaseURL       string   `json:"subscription_base_url,omitempty"`
-	SubRPM           int      `json:"subscription_requests_per_minute,omitempty"`
-	Timezone         string   `json:"timezone"`
-	API              int      `json:"stats_port"`
-	BlockedIPs       []string `json:"blocked_ips,omitempty"`
-	OutboundStrategy string   `json:"outbound_strategy,omitempty"`
+	Endpoints        []Endpoint `json:"endpoints,omitempty"`
+	Host             string     `json:"host"`
+	Port             int        `json:"port"`
+	Listen           string     `json:"listen"`
+	SubPort          int        `json:"subscription_port"`
+	SubListen        string     `json:"subscription_listen,omitempty"`
+	SubScheme        string     `json:"subscription_scheme,omitempty"`
+	SubBaseURL       string     `json:"subscription_base_url,omitempty"`
+	SubRPM           int        `json:"subscription_requests_per_minute,omitempty"`
+	Timezone         string     `json:"timezone"`
+	API              int        `json:"stats_port"`
+	BlockedIPs       []string   `json:"blocked_ips,omitempty"`
+	OutboundStrategy string     `json:"outbound_strategy,omitempty"`
 }
 
 const (
@@ -89,7 +108,34 @@ func validBase(raw string) bool {
 	return true
 }
 
+func (c Config) nodes() []Endpoint {
+	if len(c.Endpoints) > 0 {
+		return c.Endpoints
+	}
+	return []Endpoint{{Name: "Rillgate", Host: c.Host, Port: c.Port}}
+}
+
+func (c Config) validateEndpoints() error {
+	seen := map[string]bool{"DIRECT": true, "REJECT": true, "REJECT-DROP": true, "PASS": true, "COMPATIBLE": true, "GLOBAL": true, "DNS": true, selectGroup: true}
+	for i, e := range c.Endpoints {
+		if e.Name == "" || strings.TrimSpace(e.Name) != e.Name || strings.IndexFunc(e.Name, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 || seen[e.Name] {
+			return fmt.Errorf("endpoints[%d]: invalid, repeated or reserved name", i)
+		}
+		seen[e.Name] = true
+		if !validHost(e.Host) || net.ParseIP(e.Host).IsUnspecified() || e.Port < 1 || e.Port > 65535 {
+			return fmt.Errorf("endpoints[%d]: expected a host and port 1..65535", i)
+		}
+		if !validHost(e.identity()) || net.ParseIP(e.identity()).IsUnspecified() {
+			return fmt.Errorf("endpoints[%d]: invalid tls_server_name", i)
+		}
+	}
+	return nil
+}
+
 func (c Config) Validate() error {
+	if err := c.validateEndpoints(); err != nil {
+		return err
+	}
 	if err := c.ValidateOutbound(); err != nil {
 		return err
 	}

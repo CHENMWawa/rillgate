@@ -21,7 +21,7 @@ import (
 	"rillgate/internal/store"
 )
 
-const version = "0.1.0-alpha.3"
+const version = "0.1.0-alpha.4"
 const usage = `Rillgate — single-node Xray management
 Usage: rillgate [options] COMMAND
   version

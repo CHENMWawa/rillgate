@@ -40,36 +40,81 @@ func endpointRule(host string) string {
 }
 
 func endpointRules(c Config) string {
-	node := endpointRule(c.Host)
-	if c.SubBaseURL != "" {
-		if base, err := url.Parse(c.SubBaseURL); err == nil {
-			if feed := endpointRule(base.Hostname()); feed != node {
-				return node + "\n  - " + feed
-			}
+	var rules []string
+	seen := map[string]bool{}
+	add := func(host string) {
+		rule := endpointRule(host)
+		if !seen[rule] {
+			rules = append(rules, rule)
+			seen[rule] = true
 		}
 	}
-	return node
+	for _, n := range c.nodes() {
+		add(n.Host)
+	}
+	feed := c.Host
+	if c.SubBaseURL != "" {
+		if base, err := url.Parse(c.SubBaseURL); err == nil {
+			feed = base.Hostname()
+		}
+	}
+	add(feed)
+	return strings.Join(rules, "\n  - ")
+}
+
+func (e Endpoint) uri(id string) string {
+	addr := net.JoinHostPort(e.Host, strconv.Itoa(e.Port))
+	params := url.Values{"type": {"tcp"}, "security": {"tls"}, "flow": {"xtls-rprx-vision"}, "encryption": {"none"}, "sni": {e.identity()}}
+	return "vless://" + id + "@" + addr + "?" + params.Encode() + "#" + url.PathEscape(e.Name)
+}
+
+// Only a fixed proxy or group name is interpolated into the MATCH rule.
+func selection(nodes []Endpoint) (group, target string) {
+	if len(nodes) == 1 && nodes[0].Name == "Rillgate" {
+		return "", "Rillgate"
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "proxy-groups:\n  - name: %s\n    type: select\n    proxies:\n", selectGroup)
+	for _, n := range nodes {
+		fmt.Fprintf(&out, "      - %q\n", n.Name)
+	}
+	return out.String(), selectGroup
 }
 
 func Publish(c Config, users []store.User) Feed {
-	direct := endpointRules(c)
+	nodes := c.nodes()
+	group, target := selection(nodes)
+	header := "mode: rule\nallow-lan: false\n"
+	for _, e := range c.Endpoints {
+		if ip := net.ParseIP(e.Host); ip != nil && ip.To4() == nil {
+			header += "ipv6: true\n"
+			break
+		}
+	}
+	tail := group + fmt.Sprintf(rulesTemplate, endpointRules(c), target)
 	feed := Feed{}
 	for _, u := range users {
 		if u.Status() != "active" {
 			continue
 		}
-		addr := net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
-		params := url.Values{"type": {"tcp"}, "security": {"tls"}, "flow": {"xtls-rprx-vision"}, "encryption": {"none"}, "sni": {c.Host}}
-		raw := "vless://" + u.ID + "@" + addr + "?" + params.Encode() + "#Rillgate"
-		feed[key(u.Token)] = Entry{fmt.Sprintf(tmpl, c.Host, c.Port, u.ID, c.Host, direct), base64.StdEncoding.EncodeToString([]byte(raw)), fmt.Sprintf("upload=%d; download=%d; total=%d; expire=0", u.Up, u.Down, u.Quota)}
+		var yaml strings.Builder
+		yaml.WriteString(header + "proxies:\n")
+		links := make([]string, 0, len(nodes))
+		for _, e := range nodes {
+			name := "Rillgate"
+			if e.Name != name {
+				name = strconv.Quote(e.Name)
+			}
+			fmt.Fprintf(&yaml, nodeTemplate, name, e.Host, e.Port, u.ID, e.identity())
+			links = append(links, e.uri(u.ID))
+		}
+		yaml.WriteString(tail)
+		feed[key(u.Token)] = Entry{YAML: yaml.String(), Raw: base64.StdEncoding.EncodeToString([]byte(strings.Join(links, "\n"))), Info: fmt.Sprintf("upload=%d; download=%d; total=%d; expire=0", u.Up, u.Down, u.Quota)}
 	}
 	return feed
 }
 
-const tmpl = `mode: rule
-allow-lan: false
-proxies:
-  - name: Rillgate
+const nodeTemplate = `  - name: %s
     type: vless
     server: %q
     port: %d
@@ -81,7 +126,9 @@ proxies:
     flow: xtls-rprx-vision
     udp: true
     packet-encoding: xudp
-rule-providers:
+`
+
+const rulesTemplate = `rule-providers:
   cn-domain:
     type: http
     behavior: domain
@@ -108,7 +155,7 @@ rules:
   - IP-CIDR6,fe80::/10,DIRECT,no-resolve
   - RULE-SET,cn-domain,DIRECT
   - RULE-SET,cn-ip,DIRECT,no-resolve
-  - MATCH,Rillgate
+  - MATCH,%s
 `
 
 // A publication is replaced by rename. Cache only the last successfully

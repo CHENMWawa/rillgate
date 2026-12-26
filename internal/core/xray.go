@@ -9,6 +9,7 @@ import (
 	"net"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -55,6 +56,20 @@ func Render(c profile.Config, users []store.User, tlsDir string) ([]byte, error)
 		strategy = "ForceIPv6"
 		blocked = append(blocked, "0.0.0.0/0")
 	}
+	// The family-wide deny already covers endpoints of the other family.
+	// A change in their advertised addresses must not interrupt live sessions.
+	var extra []string
+	for _, e := range c.Endpoints {
+		ip := net.ParseIP(e.Host)
+		if ip == nil || (c.OutboundStrategy == profile.OutboundIPv4 && ip.To4() == nil) || (c.OutboundStrategy == profile.OutboundIPv6 && ip.To4() != nil) {
+			continue
+		}
+		if !slices.Contains(blocked, ip.String()) {
+			extra = append(extra, ip.String())
+		}
+	}
+	slices.Sort(extra)
+	blocked = append(blocked, slices.Compact(extra)...)
 	if strategy != "" {
 		outbound["streamSettings"] = object{"sockopt": object{"domainStrategy": strategy}}
 	}

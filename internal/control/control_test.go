@@ -227,3 +227,26 @@ func TestOutboundChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestEndpointRepublishAndQuota(t *testing.T) {
+	f := &fake{epoch: "boot"}
+	m := mgr(t, f)
+	m.Config.OutboundStrategy = "ipv4_only"
+	apply(t, m, add("a"))
+	coreBefore := contents(t, m, "core/config.json")
+	m.Config.Endpoints = []profile.Endpoint{{Name: "Rillgate", Host: m.Config.Host, Port: m.Config.Port}, {Name: "IPv6", Host: "2001:db8::1", Port: m.Config.Port, TLSServerName: m.Config.Host}}
+	for _, host := range []string{"2001:db8::1", "2001:db8::2"} {
+		m.Config.Endpoints[1].Host = host
+		f.up += 20
+		apply(t, m, nil)
+		feed := contents(t, m, "feed/feed.json")
+		if !bytes.Contains(feed, []byte(host)) || bytes.Count(feed, []byte("xtls-rprx-vision")) != 2 || !bytes.Equal(coreBefore, contents(t, m, "core/config.json")) || f.starts != 1 {
+			t.Fatal("publication changed identity or restarted core")
+		}
+	}
+	f.up = 100
+	apply(t, m, nil)
+	if f.starts != 2 || string(contents(t, m, "feed/feed.json")) != "{}" {
+		t.Fatal("quota must withdraw both nodes together")
+	}
+}

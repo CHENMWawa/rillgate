@@ -44,3 +44,18 @@ sed 's/34444/34447/' "$d/node.json" >"$d/secure.json"
 if timeout 3 "$RG" -config "$d/secure.json" -state "$d/state" -tls-dir "$d/missing" serve >"$d/missing.log" 2>&1;then exit 1;else test "$?" = 1;fi
 grep -q 'fullchain.pem' "$d/missing.log"
 echo 'HTTP without certificate and HTTPS fail-closed OK'
+
+# Re-publish two routes to the same identity. Exercise both formats over
+# the original HTTPS URL without starting an extra inbound.
+sed 's/^{/{"outbound_strategy":"ipv4_only",/' "$d/node.json" >"$d/v4.json"
+sed 's/^{/{"endpoints":[{"name":"Rillgate","host":"127.0.0.1","port":34443},{"name":"Rillgate IPv6","host":"::1","port":34443,"tls_server_name":"127.0.0.1"}],/' "$d/v4.json" >"$d/dual.json"
+publish(){ "$RG" -offline -config "$1" -state "$d/state" -tls-dir "$d/tls" sync; }
+publish "$d/v4.json"; cp "$d/state/core/config.json" "$d/prior"
+url=$(rg link test1); publish "$d/dual.json"; cmp "$d/prior" "$d/state/core/config.json"
+fetch "$url" "$d/client/dual.yaml"; grep -q 'MATCH,Rillgate-Select' "$d/client/dual.yaml"
+test "$(grep -c 'servername: "127.0.0.1"' "$d/client/dual.yaml")" = 2
+fetch "$(rg link test1 sub)" "$d/both"; base64 -d "$d/both" >"$d/uris"
+test "$(grep -c '^vless://' "$d/uris")" = 2; grep -q '@\[::1\]:34443?.*sni=127.0.0.1' "$d/uris"
+if [ -n "${MIHOMO:-}" ];then "$MIHOMO" -t -d "$d/client" -f "$d/client/dual.yaml";fi
+publish "$d/node.json"; fetch "$url" "$d/restored"; cmp "$d/restored" "$d/client/config.yaml"
+echo 'dual publication, core equivalence and legacy restore OK'
