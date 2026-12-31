@@ -1,4 +1,4 @@
-// Package core implements the Xray 26.11.9 configuration and StatsService adapter.
+// Package core implements the Xray configuration and StatsService adapter.
 package core
 
 import (
@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/mod/semver"
+
 	"rillgate/internal/profile"
 	"rillgate/internal/store"
 )
@@ -22,14 +24,14 @@ type object map[string]any
 
 // Render is deterministic: a change to a token or a counter alone must not
 // interrupt any connections. Only the active identities go into this config.
-func Render(c profile.Config, users []store.User, tlsDir string) ([]byte, error) {
+func Render(c profile.Config, users []store.User, tlsDir, version string) ([]byte, error) {
 	clients := make([]object, 0, len(users))
 	for _, u := range users {
 		if u.Status() == "active" {
 			clients = append(clients, object{"id": u.ID, "email": u.Name, "flow": "xtls-rprx-vision"})
 		}
 	}
-	// No external geoip.dat is needed. Xray applies finalRules at the actual dial.
+	// No external geoip.dat is needed. Xray applies these rules at the actual dial.
 	blocked := []string{"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4", "::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8"}
 	if ip := net.ParseIP(c.Host); ip != nil {
 		blocked = append(blocked, ip.String())
@@ -73,7 +75,12 @@ func Render(c profile.Config, users []store.User, tlsDir string) ([]byte, error)
 	if strategy != "" {
 		outbound["streamSettings"] = object{"sockopt": object{"domainStrategy": strategy}}
 	}
-	outbound["settings"] = object{"finalRules": []object{{"action": "block", "ip": blocked}}}
+	key := "finalRules"
+	// Older Xray silently ignores firewall; newer Xray deprecates finalRules.
+	if semver.Compare("v"+version, "v26.12.22") >= 0 {
+		key = "firewall"
+	}
+	outbound["settings"] = object{key: []object{{"action": "block", "ip": blocked}}}
 	return json.MarshalIndent(object{
 		"log":   object{"loglevel": "warning", "access": "none"},
 		"api":   object{"tag": "stats-api", "listen": fmt.Sprintf("127.0.0.1:%d", c.API), "services": []string{"StatsService"}},
@@ -141,6 +148,20 @@ func command(name string, args ...string) ([]byte, error) {
 	}
 	return b, nil
 }
+
+func Version(path, name string) (string, error) {
+	b, err := command(path, "version")
+	if err != nil {
+		return "", err
+	}
+	f := strings.Fields(string(b))
+	if len(f) < 2 || f[0] != name || !ValidVersion(f[1]) {
+		return "", fmt.Errorf("invalid %s version", name)
+	}
+	return f[1], nil
+}
+
+func ValidVersion(v string) bool { return v != "" && len(v) <= 96 && semver.Canonical("v"+v) == "v"+v }
 
 func (s System) Check(path string) error {
 	if _, err := command(s.Binary, "run", "-test", "-format", "json", "-c", path); err != nil {

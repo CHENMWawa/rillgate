@@ -64,3 +64,23 @@ func TestLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestQuietCommands(t *testing.T) {
+	dir := t.TempDir()
+	base := []string{"-offline", "-state", dir, "-config", filepath.Join("..", "..", "deploy", "config.example.json")}
+	for _, args := range [][]string{{"user", "add", "demo"}, {"sync"}, {"user", "enable", "demo"}} {
+		var b bytes.Buffer
+		if err := run(append(base, args...), &b); err != nil || b.Len() != 0 {
+			t.Fatal(args, err)
+		}
+	}
+	var b bytes.Buffer
+	if err := run([]string{"version"}, &b); err != nil || b.String() != "rillgate "+version+"\n" {
+		t.Fatal(err)
+	}
+	for _, cmd := range []string{"check", "run", "xray", "all", "self"} {
+		if run(append(base, "update", cmd), &b) == nil {
+			t.Fatal("offline update")
+		}
+	}
+}

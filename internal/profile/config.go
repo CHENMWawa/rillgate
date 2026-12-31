@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -32,7 +33,44 @@ func (e Endpoint) identity() string {
 
 const selectGroup = "Rillgate-Select"
 
+type Policy struct {
+	Mode     string `json:"mode,omitempty"`
+	Interval string `json:"interval,omitempty"`
+}
+
+func (p Policy) Defaults() Policy {
+	if p.Mode == "" {
+		p.Mode = "check"
+	}
+	if p.Interval == "" {
+		p.Interval = "24h"
+	}
+	return p
+}
+
+type Updates struct {
+	Xray     Policy `json:"xray,omitempty"`
+	Rillgate Policy `json:"rillgate,omitempty"`
+	Notify   string `json:"notify_command,omitempty"`
+}
+
+func (u Updates) Validate() error {
+	for _, p := range []Policy{u.Xray.Defaults(), u.Rillgate.Defaults()} {
+		if p.Mode != "off" && p.Mode != "check" && p.Mode != "auto" {
+			return errors.New("update mode must be off, check or auto")
+		}
+		if d, err := time.ParseDuration(p.Interval); err != nil || d < time.Hour {
+			return errors.New("update interval must be at least 1h")
+		}
+	}
+	if u.Notify != "" && !filepath.IsAbs(u.Notify) {
+		return errors.New("notify_command must be an absolute path")
+	}
+	return nil
+}
+
 type Config struct {
+	Updates          Updates    `json:"updates,omitempty"`
 	Endpoints        []Endpoint `json:"endpoints,omitempty"`
 	Host             string     `json:"host"`
 	Port             int        `json:"port"`
@@ -70,7 +108,7 @@ func (c Config) scheme() string {
 	return c.SubScheme
 }
 
-func (c Config) feedIP() string {
+func (c Config) FeedIP() string {
 	if c.SubListen == "" {
 		return c.Listen
 	}
@@ -133,6 +171,9 @@ func (c Config) validateEndpoints() error {
 }
 
 func (c Config) Validate() error {
+	if err := c.Updates.Validate(); err != nil {
+		return err
+	}
 	if err := c.validateEndpoints(); err != nil {
 		return err
 	}
@@ -154,7 +195,7 @@ func (c Config) Validate() error {
 	endpoints := []struct {
 		ip   net.IP
 		port int
-	}{{net.ParseIP(c.Listen), c.Port}, {net.ParseIP(c.feedIP()), c.SubPort}, {net.IPv4(127, 0, 0, 1), c.API}}
+	}{{net.ParseIP(c.Listen), c.Port}, {net.ParseIP(c.FeedIP()), c.SubPort}, {net.IPv4(127, 0, 0, 1), c.API}}
 	for i, e := range endpoints {
 		if e.ip == nil || e.port < 1 || e.port > 65535 {
 			return errors.New("listener requires an IP and port 1..65535")

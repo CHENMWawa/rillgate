@@ -2,7 +2,7 @@
 
 Rillgate 是面向单台 Debian 服务器的私人代理管理工具。用本机 CLI 管理用户、配额和订阅；由独立的 Xray 进程处理连接。没有 Web 管理面板、远程管理接口或常驻数据库服务器。
 
-**0.1.0-alpha.4** · [更新说明](CHANGELOG.md) · [Debian 安装与运维](deploy/README.md) · [安全边界](SECURITY.md) · [开发与测试](CONTRIBUTING.md) · [来源与许可](NOTICE.md)
+**0.1.0-alpha.5** · [更新说明](CHANGELOG.md) · [Debian 安装与运维](deploy/README.md) · [安全边界](SECURITY.md) · [开发与测试](CONTRIBUTING.md) · [来源与许可](NOTICE.md)
 
 ## 快速体验：不安装服务，不需要证书
 
@@ -54,6 +54,18 @@ rm -rf -- "$work"
 
 **链接可打印不代表账户可用。** 已停用或耗尽时可提前分发链接，但订阅端返回 404。恢复后同一链接重新可用，除非发生轮换或删除。URL 是持有即授权的凭据。
 
+## 服务状态与更新
+
+```sh
+rillgate status          # 服务、定时器与版本概览，不联网
+rillgate update status   # 只看版本、策略和上次检查结果
+rillgate update check    # 立即向 GitHub 查询两个组件，不安装
+rillgate update xray     # 安装较新的 Xray；更新自身用 self，两者用 all
+rillgate rollback xray   # 回退到上一次替换前的版本；自身用 self
+```
+
+启用 `rillgate-update.timer` 后，默认每 24 小时只检查，不自动安装。可分别指定周期和 `off`、`check`、`auto`，也可接本地通知脚本。`version` 仍只输出自身版本，日常操作、用户表格和订阅 URL 不附带更新提醒。核心更新会中断现有连接。见[自动更新与回滚](deploy/README.md#自动更新与回滚)。
+
 ## 多入口订阅
 
 同一个用户可以通过多个地址接入同一个 Xray 服务。例如继续使用原来的 IPv4 订阅链接，同时发布 IPv4 和 IPv6 节点。用可选的 `endpoints` 列表声明全部入口，`tls_server_name` 指定要验证的证书身份。Mihomo 完整配置提供手动选择组，通用订阅提供一行一个的 VLESS URI（整体 Base64 编码）。所有入口共享该用户的 UUID、流量、停用状态和额度。省略列表则沿用旧单节点格式。参见[配置示例](deploy/README.md#多入口订阅)。
@@ -72,6 +84,6 @@ rm -rf -- "$work"
 
 ## 结构
 
-`cmd/rillgate` 提供 CLI；`internal/store` 管理 SQLite 和计量游标；`internal/control` 串行协调变更与文件发布；`internal/core` 适配 Xray；`internal/profile` 生成并提供只读订阅。管理命令和订阅命令共用一个二进制，但以不同进程和权限运行。
+`cmd/rillgate` 提供 CLI；`internal/store` 管理 SQLite 和计量游标；`internal/control` 串行协调变更与文件发布；`internal/core` 适配 Xray；`internal/update` 检查和替换本机程序；`internal/profile` 生成并提供只读订阅。管理命令和订阅命令共用一个二进制，但以不同进程和权限运行。
 
 许可证：[GNU GPL v3](LICENSE)。Xray、客户端和规则数据不随本仓库分发。

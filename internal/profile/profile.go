@@ -266,7 +266,7 @@ func limit(next http.Handler, rpm int, now func() time.Time) http.Handler {
 func Serve(c Config, dir, cert, keyFile string) error {
 	h := Handler(filepath.Join(dir, "feed", "feed.json"))
 	s := &http.Server{
-		Addr:              net.JoinHostPort(c.feedIP(), strconv.Itoa(c.SubPort)),
+		Addr:              net.JoinHostPort(c.FeedIP(), strconv.Itoa(c.SubPort)),
 		Handler:           limit(h, c.SubRPM, time.Now),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,

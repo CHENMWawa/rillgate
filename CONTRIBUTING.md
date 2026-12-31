@@ -14,9 +14,11 @@ bash tools/notices.sh > dist/THIRD_PARTY_NOTICES.txt
 
 `make check` 运行单元测试、`go vet` 和 `go mod verify`。模块验证只检查已下载依赖的完整性，不是漏洞扫描。修改身份、额度或发布顺序时应包含成功、失败和重试测试。改变上游兼容性时更新 [参考记录](NOTICE.md)。
 
+更新测试使用临时目录、模拟 GitHub 响应和 systemctl，不依赖联网。有更新流程变更时验证真实发行物摘要、旧版与新版核心的出站限制、计量与回退。不要用生产路径做升级测试。
+
 ## 回环冒烟测试
 
-准备当前架构的 Xray 26.11.9、OpenSSL、curl、GNU coreutils。`tests/smoke.sh` 在回环使用端口 34443–34447、临时证书和临时目录，不需要 systemd。可不设置 `MIHOMO` 和 `RULES` 跳过客户端解析；若启用，规则目录中需有预先获取的 `geosite.mrs` 和 `geoip.mrs`，分别对应默认配置引用的两份 `cn.mrs`。
+准备当前架构的 Xray 26.11.9 或 26.12.31、OpenSSL、curl、GNU coreutils。`tests/smoke.sh` 在回环使用端口 34443–34447、临时证书和临时目录，不需要 systemd。可不设置 `MIHOMO` 和 `RULES` 跳过客户端解析；若启用，规则目录中需有预先获取的 `geosite.mrs` 和 `geoip.mrs`，分别对应默认配置引用的两份 `cn.mrs`。
 
 ```sh
 RG="$PWD/dist/rillgate-linux-$(go env GOARCH)" \

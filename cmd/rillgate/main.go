@@ -19,12 +19,19 @@ import (
 	"rillgate/internal/core"
 	"rillgate/internal/profile"
 	"rillgate/internal/store"
+	"rillgate/internal/update"
 )
 
-const version = "0.1.0-alpha.4"
+const version = "0.1.0-alpha.5"
 const usage = `Rillgate — single-node Xray management
 Usage: rillgate [options] COMMAND
   version
+  status                         services and cached updates
+  update status                  local versions and last checks
+  update check                   refresh both versions from GitHub
+  update xray|self|all           install newer releases
+  update run                     run scheduled policies if due
+  rollback xray|self             restore previous binary
   sync                           sample counters and reconcile outputs
   user list                      show last saved usage (bytes)
   user add NAME [LIMIT]          default 0 = unlimited
@@ -98,6 +105,18 @@ func run(args []string, out io.Writer) error {
 	m := control.Manager{State: *state, TLS: dir, Config: cfg}
 	if !*offline {
 		m.Runtime = core.System{Binary: *binary, Port: cfg.API}
+	} else {
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "xray" {
+				m.Xray = *binary
+			}
+		})
+	}
+	if a[0] == "status" || a[0] == "update" || a[0] == "rollback" {
+		if *offline {
+			return errors.New("updates and status require online mode")
+		}
+		return update.Run(m, *config, version, a, out)
 	}
 	switch {
 	case len(a) == 1 && a[0] == "sync":

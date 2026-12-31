@@ -1,0 +1,9 @@
+[Unit]
+Description=Check Rillgate and Xray releases and apply configured policies
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/local/bin/rillgate update run

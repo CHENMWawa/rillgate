@@ -1,0 +1,9 @@
+[Unit]
+Description=Run due Rillgate update checks
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target

@@ -1,5 +1,12 @@
 # 版本记录
 
+## 0.1.0-alpha.5 · 2026-12-31
+
+- 新增 `status`、`update status` 与 `update check`。本地查看和主动联网分开，原有命令输出不变。
+- Rillgate 与 Xray 可分别设置计划周期和 `off`、`check`、`auto`。可选本地通知命令。新增独立 systemd 定时器，无常驻更新进程。
+- 支持按组件手动更新、全部更新与单步回滚。下载校验 GitHub 附件摘要；替换前采样，预检配置，运行中服务重启失败时尝试恢复。自更新只处理兼容的二进制替换。
+- 按 Xray 版本在 Freedom `finalRules` 与 `firewall` 间切换，保留原有出站限制。无数据库迁移。旧版不认识 `updates`；从 alpha.4 升级先替换程序并安装更新单元，再按需配置。见[运维说明](deploy/README.md#自动更新与回滚)。
+
 ## 0.1.0-alpha.4 · 2026-12-27
 
 - 新增可选 `endpoints`：按顺序发布同一服务的多个入口，分别指定名称、地址、端口及 TLS 验证身份。Mihomo 完整订阅支持手动选择与精确直连；通用订阅在一次 Base64 编码中提供多条 VLESS URI。

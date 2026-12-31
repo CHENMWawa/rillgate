@@ -28,7 +28,7 @@ func TestConfigBoundary(t *testing.T) {
 	a := store.User{Name: "test", ID: "visible-id", Token: "sealed-token", Enabled: true}
 	b := store.User{Name: "other", ID: "blocked-id", Enabled: true, Quota: 100, Bytes: store.Bytes{Up: 100}}
 	cfg := profile.Config{Listen: "127.0.0.1", Host: "192.0.2.1", Port: 14443, API: 10085, BlockedIPs: []string{"203.0.113.77"}}
-	raw, err := Render(cfg, []store.User{a, b}, "/example")
+	raw, err := Render(cfg, []store.User{a, b}, "/example", "")
 	if err != nil || !json.Valid(raw) {
 		t.Fatal(err)
 	}
