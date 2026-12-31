@@ -39,7 +39,7 @@ func (m Manager) Apply(change Change) error {
 }
 
 // Maintain keeps system changes under the same lock as the final sample.
-func (m Manager) Maintain(change Change, after func(*store.DB, []store.User) error) error {
+func (m Manager) Maintain(change Change, after func(Manager, *store.DB, []store.User) error) error {
 	private := filepath.Join(m.State, "private")
 	return WithLock(filepath.Join(private, "lock"), func() error {
 		db, err := store.Open(filepath.Join(private, "users.sqlite"))
@@ -68,7 +68,7 @@ func WithLock(path string, fn func() error) error {
 	return fn()
 }
 
-func (m Manager) reconcile(db *store.DB, change Change, after func(*store.DB, []store.User) error) error {
+func (m Manager) reconcile(db *store.DB, change Change, after func(Manager, *store.DB, []store.User) error) error {
 	var err error
 	var failed bool
 	var epoch string
@@ -97,11 +97,15 @@ func (m Manager) reconcile(db *store.DB, change Change, after func(*store.DB, []
 	if err != nil {
 		return err
 	}
+	next := m.resolveIPv6(epoch != "", discover, checkIPv6)
 	if err = m.publish(users, epoch != "", failed); err != nil {
 		return errors.Join(editErr, fmt.Errorf("state saved but not fully applied; fix and run sync: %w", err))
 	}
+	if err = next.save(m.State); err != nil {
+		return errors.Join(editErr, err)
+	}
 	if editErr == nil && after != nil {
-		return after(db, users)
+		return after(m, db, users)
 	}
 	return editErr
 }

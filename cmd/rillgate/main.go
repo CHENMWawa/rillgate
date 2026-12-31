@@ -22,7 +22,7 @@ import (
 	"rillgate/internal/update"
 )
 
-const version = "0.1.0-alpha.5"
+const version = "0.1.0-alpha.6"
 const usage = `Rillgate — single-node Xray management
 Usage: rillgate [options] COMMAND
   version
@@ -115,6 +115,9 @@ func run(args []string, out io.Writer) error {
 	if a[0] == "status" || a[0] == "update" || a[0] == "rollback" {
 		if *offline {
 			return errors.New("updates and status require online mode")
+		}
+		if len(a) == 1 && a[0] == "status" {
+			m.IPv6Status(out)
 		}
 		return update.Run(m, *config, version, a, out)
 	}

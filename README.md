@@ -2,7 +2,7 @@
 
 Rillgate 是面向单台 Debian 服务器的私人代理管理工具。用本机 CLI 管理用户、配额和订阅；由独立的 Xray 进程处理连接。没有 Web 管理面板、远程管理接口或常驻数据库服务器。
 
-**0.1.0-alpha.5** · [更新说明](CHANGELOG.md) · [Debian 安装与运维](deploy/README.md) · [安全边界](SECURITY.md) · [开发与测试](CONTRIBUTING.md) · [来源与许可](NOTICE.md)
+**0.1.0-alpha.6** · [更新说明](CHANGELOG.md) · [Debian 安装与运维](deploy/README.md) · [安全边界](SECURITY.md) · [开发与测试](CONTRIBUTING.md) · [来源与许可](NOTICE.md)
 
 ## 快速体验：不安装服务，不需要证书
 
@@ -69,6 +69,8 @@ rillgate rollback xray   # 回退到上一次替换前的版本；自身用 self
 ## 多入口订阅
 
 同一个用户可以通过多个地址接入同一个 Xray 服务。例如继续使用原来的 IPv4 订阅链接，同时发布 IPv4 和 IPv6 节点。用可选的 `endpoints` 列表声明全部入口，`tls_server_name` 指定要验证的证书身份。Mihomo 完整配置提供手动选择组，通用订阅提供一行一个的 VLESS URI（整体 Base64 编码）。所有入口共享该用户的 UUID、流量、停用状态和额度。省略列表则沿用旧单节点格式。参见[配置示例](deploy/README.md#多入口订阅)。
+
+如果服务器公网 IPv6 会变化，可在对应入口用 `ipv6_interface` 代替 `host`，同时保留固定入口。同步时自动更新两种订阅及精确直连规则，原订阅 URL 不变。客户端需刷新订阅。见[跟随网卡 IPv6](deploy/README.md#跟随网卡-ipv6)。
 
 ## 服务端出站策略
 

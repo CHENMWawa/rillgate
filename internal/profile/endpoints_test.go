@@ -116,3 +116,30 @@ func TestEndpointLegacyFallback(t *testing.T) {
 		t.Fatal("explicit legacy node changed output")
 	}
 }
+
+func TestInterfaceEndpoint(t *testing.T) {
+	c := dualConfig()
+	e := &c.Endpoints[1]
+	e.IPv6Interface = "eth0"
+	if c.Validate() == nil {
+		t.Fatal("multiple address sources")
+	}
+	e.Host = ""
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	e.TLSServerName = ""
+	if c.Validate() == nil {
+		t.Fatal("missing verification name")
+	}
+	e.TLSServerName = c.Host
+	e.IPv6Interface = "bad/interface"
+	if c.Validate() == nil {
+		t.Fatal("interface")
+	}
+	e.IPv6Interface = "eth0"
+	c.Endpoints = c.Endpoints[1:]
+	if c.Validate() == nil {
+		t.Fatal("missing fixed fallback")
+	}
+}

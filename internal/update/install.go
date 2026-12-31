@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"rillgate/internal/control"
 	"rillgate/internal/core"
 	"rillgate/internal/store"
 )
@@ -69,6 +70,10 @@ func (u updater) previewSelf(dir string, db *store.DB) error {
 	state := filepath.Join(dir, "preview")
 	private := filepath.Join(state, "private")
 	if err := os.MkdirAll(private, 0700); err != nil {
+		return err
+	}
+	// Use the same local IPv6 snapshot for the offline candidate.
+	if err := u.m.CopyIPv6(state); err != nil {
 		return err
 	}
 	path := filepath.Join(private, "users.sqlite")
@@ -153,7 +158,8 @@ func (u updater) install(c, current string, rel release) (string, error) {
 	if rel.Tag != "" && target != rel.version() {
 		return "", errors.New("binary version does not match release")
 	}
-	err = u.m.Maintain(nil, func(db *store.DB, users []store.User) error {
+	err = u.m.Maintain(nil, func(active control.Manager, db *store.DB, users []store.User) error {
+		u.m = active
 		if v, e := core.Version(path, name); e != nil || v != current {
 			return errors.New("installed version changed; retry")
 		}

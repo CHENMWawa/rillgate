@@ -19,7 +19,8 @@ import (
 // Endpoint advertises a route to the existing inbound, not another listener.
 type Endpoint struct {
 	Name          string `json:"name"`
-	Host          string `json:"host"`
+	Host          string `json:"host,omitempty"`
+	IPv6Interface string `json:"ipv6_interface,omitempty"`
 	Port          int    `json:"port"`
 	TLSServerName string `json:"tls_server_name,omitempty"`
 }
@@ -154,18 +155,35 @@ func (c Config) nodes() []Endpoint {
 }
 
 func (c Config) validateEndpoints() error {
+	fixed := 0
 	seen := map[string]bool{"DIRECT": true, "REJECT": true, "REJECT-DROP": true, "PASS": true, "COMPATIBLE": true, "GLOBAL": true, "DNS": true, selectGroup: true}
 	for i, e := range c.Endpoints {
 		if e.Name == "" || strings.TrimSpace(e.Name) != e.Name || strings.IndexFunc(e.Name, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 || seen[e.Name] {
 			return fmt.Errorf("endpoints[%d]: invalid, repeated or reserved name", i)
 		}
 		seen[e.Name] = true
-		if !validHost(e.Host) || net.ParseIP(e.Host).IsUnspecified() || e.Port < 1 || e.Port > 65535 {
-			return fmt.Errorf("endpoints[%d]: expected a host and port 1..65535", i)
+		if e.IPv6Interface != "" {
+			if strings.ContainsAny(e.IPv6Interface, "/\x00") || strings.IndexFunc(e.IPv6Interface, func(r rune) bool { return !unicode.IsPrint(r) || unicode.IsSpace(r) }) >= 0 {
+				return fmt.Errorf("endpoints[%d]: invalid ipv6_interface", i)
+			}
+			if e.Host != "" || e.TLSServerName == "" {
+				return fmt.Errorf("endpoints[%d]: ipv6_interface replaces host and requires tls_server_name", i)
+			}
+		} else {
+			fixed++
+			if !validHost(e.Host) || net.ParseIP(e.Host).IsUnspecified() {
+				return fmt.Errorf("endpoints[%d]: invalid host", i)
+			}
+		}
+		if e.Port < 1 || e.Port > 65535 {
+			return fmt.Errorf("endpoints[%d]: expected port 1..65535", i)
 		}
 		if !validHost(e.identity()) || net.ParseIP(e.identity()).IsUnspecified() {
 			return fmt.Errorf("endpoints[%d]: invalid tls_server_name", i)
 		}
+	}
+	if len(c.Endpoints) > 0 && fixed == 0 {
+		return errors.New("ipv6_interface requires a fixed endpoint")
 	}
 	return nil
 }
