@@ -3,7 +3,6 @@ package profile
 
 import (
 	"crypto/sha256"
-	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -272,10 +271,19 @@ func Serve(c Config, dir, cert, keyFile string) error {
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       30 * time.Second,
-		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12},
 	}
 	if c.scheme() == "http" {
 		return s.ListenAndServe()
 	}
-	return s.ListenAndServeTLS(cert, keyFile)
+	host := c.Host
+	if c.SubBaseURL != "" {
+		// A reverse proxy may use a different identity on the origin hop.
+		host = ""
+	}
+	cfg, err := feedTLS(cert, keyFile, host, time.Now)
+	if err != nil {
+		return err
+	}
+	s.TLSConfig = cfg
+	return s.ListenAndServeTLS("", "")
 }

@@ -166,7 +166,28 @@ rillgate status
 
 ## 运维
 
-- **证书续期**：由外部证书管理工具负责；更新时保持权限，确认新证书和密钥匹配后执行 `rillgate sync`、`systemctl try-restart rillgate-xray`，若本机提供 HTTPS，再执行 `systemctl try-restart rillgate-feed`。仅替换同路径证书不会改变配置摘要，不能依靠定时同步实现重载。实测续期回调并监控过期时间。
+### 证书热加载
+
+续期仍由外部工具负责。升级到 alpha.7 后让运行中的 `rillgate-feed` 使用新程序一次（`update self` 已处理）。升级不修改已有续期脚本；如果脚本每次都重启服务，仍会断线。
+
+1. 提前续期，核验完整信任链、所有实际 TLS 身份、有效期、证书与私钥配对。先在受限临时目录准备好文件，确保 `root:rillgate-tls`、`0640`，再在同一文件系统内逐个重命名到原路径。不要先删除、截断或原地覆盖运行中的文件。两个文件不是一次原子操作，尽量缩短切换间隔。
+2. 本机 HTTPS 订阅在完整握手时读取新证书，每 10 秒最多一次，即使客户端没有 SNI 也适用。检查配对和有效期；未指定 `subscription_base_url` 时还检查 `host`。指定了外部基址时，源站身份由部署方验证。读取或检查失败会记录错误，保留尚未过期的上一对，后续握手重试；启动失败不会回落到 HTTP。这些检查不代替签发链验证。已有 TLS 连接无需重建。
+3. 节点使用 `certificateFile` 和 `keyFile`。[Xray 26.12.31](https://github.com/XTLS/Xray-core/blob/v26.12.31/transport/internet/tls/config.go) 默认约每 3600 秒重读一次，读取错误可能让轮询停止。`rillgate sync` 不会强制它立即加载证书。留出超过一个周期的余量，安排延后复核，不必阻塞续期任务。其他核心版本需实测。
+4. 用新的完整 TLS 握手分别验证每个活动监听的链、身份和叶证书指纹；旧连接和会话恢复不能证明换证成功。以下示例为 IP 证书；域名证书改用 `-servername 主机名 -verify_hostname 主机名`。按实际监听地址、端口和信任库调整，并从外部复测。
+
+```bash
+set -eo pipefail
+expected=$(openssl x509 -in /etc/rillgate/tls/fullchain.pem -outform DER | sha256sum)
+for port in 443 8443; do
+  actual=$(timeout 5 openssl s_client -connect "127.0.0.1:$port" -verify_ip 192.0.2.1 -verify_return_error </dev/null | openssl x509 -outform DER | sha256sum)
+  test "$actual" = "$expected"
+done
+```
+
+如果超过轮询窗口仍不一致，先检查路径、权限、证书和日志。确认新文件可用后只重启未成功切换的活动服务；对 Xray 先 `rillgate sync` 采样，再 `systemctl try-restart rillgate-xray`，复核监听并再次同步。重启会中断连接。旧证书即将到期或密钥泄露时不要等待常规窗口。回退 alpha.6 或更早版本时恢复 HTTPS 订阅续期重启步骤。
+
+### 日常操作
+
 - **核心变更**：更新配置后运行 `rillgate sync`。更改 `stats_port` 时先用旧配置同步，再停止定时器和核心，修改配置并同步，随后启动核心和定时器，否则管理端会向新端口查询旧进程。
 - **失败恢复**：出现 `state saved but not fully applied` 时不要重复执行轮换；检查 `systemctl status rillgate-xray`、`journalctl -u rillgate-xray -u rillgate-sync` 和证书权限，修复后执行 `rillgate sync`。若达到每 10 秒 15 次的启动限制，先等限流窗口过去。同步会重试 `failed`，但不会自行启动 `inactive` 的服务。`activating` 等过渡状态下应先检查故障原因。紧急撤销不确定是否生效时，先停止核心和订阅，并暂停同步定时器。
 - **备份与升级**：停止定时器并等待进行中的同步结束，最后采样一次，停止两项服务，确保没有并发管理操作。使用 SQLite 的 `.backup` 备份 `private/users.sqlite`，同时安全备份配置、证书与本地覆盖项；按敏感凭据保管。在隔离环境验证恢复。替换二进制前保留先前版本。恢复数据库后运行 `rillgate sync` 重新生成输出，再启动服务和定时器。恢复旧备份可能恢复已撤销的身份。

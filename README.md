@@ -2,7 +2,9 @@
 
 Rillgate 是面向单台 Debian 服务器的私人代理管理工具。用本机 CLI 管理用户、配额和订阅；由独立的 Xray 进程处理连接。没有 Web 管理面板、远程管理接口或常驻数据库服务器。
 
-**0.1.0-alpha.6** · [更新说明](CHANGELOG.md) · [Debian 安装与运维](deploy/README.md) · [安全边界](SECURITY.md) · [开发与测试](CONTRIBUTING.md) · [来源与许可](NOTICE.md)
+**0.1.0-alpha.7** · [更新说明](CHANGELOG.md) · [Debian 安装与运维](deploy/README.md) · [安全边界](SECURITY.md) · [开发与测试](CONTRIBUTING.md) · [来源与许可](NOTICE.md)
+
+例行续期可保留现有连接。内置 HTTPS 订阅在新握手时按需加载文件，节点由 Xray 定期重读证书。已有部署请检查外部续期脚本是否仍会重启服务。见[证书热加载](deploy/README.md#证书热加载)。
 
 ## 快速体验：不安装服务，不需要证书
 
